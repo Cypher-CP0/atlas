@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Atlas · {{.Program}}</title>
+  <style>
+    :root { color-scheme: dark; color: #e9f1f8; background: #0d131a; font-family: system-ui, sans-serif; }
+    * { box-sizing: border-box; }
+    body { width: min(92%, 1440px); margin: 32px auto; }
+    h1, h2, h3, p, ul { margin: 0; }
+    h1 { overflow-wrap: anywhere; }
+    header p, .summary, dt { color: #9eafbf; }
+    header p { margin: 6px 0; }
+    a { color: #8ae1c8; }
+    a:focus-visible, .diagram:focus-visible { outline: 2px solid #8ae1c8; outline-offset: 2px; }
+    section { margin: 22px 0; }
+    section > p { margin: 8px 0; }
+    .diagram { overflow: auto; max-height: 52vh; border: 1px solid #2a3a48; border-radius: 8px; }
+    .diagram svg { display: block; }
+    @media (min-width: 1100px) { .diagram svg { max-width: 100%; height: auto; } }
+    .diagram svg a:hover rect, .diagram svg a:focus-visible rect { stroke: #8ae1c8; stroke-width: 2; }
+    .assets { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); margin: 12px 0; }
+    article { padding: 14px; background: #121b24; border: 1px solid #2a3a48; border-radius: 8px; overflow-wrap: anywhere; }
+    article:target { border-color: #8ae1c8; }
+    article .summary, dt { font-size: 13px; }
+    article h3 { margin: 3px 0 6px; font-size: 16px; }
+    dt { margin-top: 8px; }
+    dd { margin: 2px 0 0; }
+    details { margin-top: 12px; }
+    summary { cursor: pointer; }
+    ul { padding-left: 22px; margin-top: 6px; }
+    li { margin: 4px 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Atlas · {{.Program}}</h1>
+    <p>{{.Source}}</p>
+    <p>{{len .Assets}} assets · {{.Relationships}} relationships</p>
+  </header>
+  <main>
+    <section aria-labelledby="map-heading">
+      <h2 id="map-heading">Asset map</h2>
+      {{if .Assets}}
+      <p class="summary">Select a node to open its asset record.</p>
+      <div class="diagram" tabindex="0" role="region" aria-label="Scrollable asset map">
+        {{.Diagram}}
+      </div>
+      {{else}}
+      <p class="summary">This snapshot contains no assets.</p>
+      {{end}}
+    </section>
+    {{if .Assets}}
+    <section aria-labelledby="assets-heading">
+      <h2 id="assets-heading">Asset records</h2>
+      <div class="assets">
+        {{range .Assets}}
+        <article id="asset-{{.ID}}">
+          <p class="summary">{{.Kind}}</p>
+          <h3>{{.Label}}</h3>
+          <p class="summary">{{.ID}}</p>
+          {{if .Attributes}}
+          <dl>
+            {{range $name, $value := .Attributes}}<dt>{{$name}}</dt><dd>{{$value}}</dd>{{end}}
+          </dl>
+          {{end}}
+          {{if .Links}}
+          <details>
+            <summary>Connections · {{len .Links}}</summary>
+            <ul>
+              {{range .Links}}<li>{{if .Outgoing}}→{{else}}←{{end}} <a href="#asset-{{.ID}}">{{.Label}}</a> · {{.Kind}}</li>{{end}}
+            </ul>
+          </details>
+          {{end}}
+        </article>
+        {{end}}
+      </div>
+    </section>
+    {{end}}
+  </main>
+</body>
+</html>

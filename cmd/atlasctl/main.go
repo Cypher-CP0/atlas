@@ -23,7 +23,7 @@ Usage:
   atlasctl import --file snapshot.json [--db atlas.sqlite]
   atlasctl status [--program name] [--db atlas.sqlite]
   atlasctl diff --program name [--run id] [--db atlas.sqlite]
-  atlasctl map --program name [--run id] [--format json|mermaid|graphml|svg] [--db atlas.sqlite]
+  atlasctl map --program name [--run id] [--format json|mermaid|graphml|svg|html] [--db atlas.sqlite]
 
 atlasctl sample prints a synthetic inventory you can use as a model. Import accepts
 a complete snapshot, with stable node IDs across runs for the same program.
@@ -63,7 +63,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 		flags.StringVar(&program, "program", "", "program identifier")
 		flags.Int64Var(&id, "run", 0, "run ID, or 0 for latest")
 		if command == "map" {
-			flags.StringVar(&format, "format", "json", "json, mermaid, graphml or svg")
+			flags.StringVar(&format, "format", "json", "json, mermaid, graphml, svg or html")
 		}
 	default:
 		return fmt.Errorf("unknown command %q (see atlasctl help)", command)
