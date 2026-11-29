@@ -22,6 +22,7 @@ const pageSize = 40;
 let busy = false;
 let liveRefreshPending = false;
 let reconnectDelay = 1000;
+let historyRequest;
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -37,8 +38,8 @@ function svg(tag, attrs, text) {
   return node;
 }
 
-async function request(url) {
-  const result = await fetch(url);
+async function request(url, signal) {
+  const result = await fetch(url, { signal });
   if (!result.ok) throw new Error("Could not load inventory (" + result.status + ").");
   return result.json();
 }
@@ -288,6 +289,7 @@ function renderGraph(shown) {
 }
 
 function renderDetail() {
+  historyRequest?.abort();
   const detail = el("detail");
   const node = state.nodes.get(state.selected);
   detail.replaceChildren();
@@ -302,16 +304,65 @@ function renderDetail() {
     attributes.append(element("dt", key), element("dd", value));
   }
   if (attributes.childElementCount) detail.append(attributes);
+  const provenance = element("section", undefined, "provenance");
+  const connections = element("section", undefined, "connections");
+  renderConnections(connections, node, new Map());
+  provenance.append(element("h4", "Import history"), element("p", "Loading history…", "history-status"));
+  detail.append(provenance, connections);
+  renderHistory(provenance, connections, node);
+}
+
+function relationshipKey(edge) {
+  return [edge.from, edge.to, edge.kind].join("|");
+}
+
+function renderConnections(container, node, observations) {
   const edges = state.links.get(node.id);
-  detail.append(element("h4", "Connections · " + count.format(edges.length)));
+  container.replaceChildren(element("h4", "Connections · " + count.format(edges.length)));
   const list = element("ul");
-  appendList(detail, list, edges, edge => {
+  appendList(container, list, edges, edge => {
     const outgoing = edge.from === node.id;
     const peer = state.nodes.get(outgoing ? edge.to : edge.from);
     const item = element("li");
     item.append(outgoing ? "→ " : "← ", assetButton(peer, () => selectNode(peer.id, true)), " · " + edge.kind);
+    const observed = observations.get(relationshipKey(edge));
+    if (observed) {
+      item.append(element("span", "First imported " + stamp.format(new Date(observed.first_imported_at)) +
+        " · " + snapshotCount(observed.snapshot_count), "observation-note"));
+    }
     return item;
   });
+}
+
+function snapshotCount(value) {
+  return count.format(value) + (value === 1 ? " snapshot" : " snapshots");
+}
+
+async function renderHistory(provenance, connections, node) {
+  const controller = new AbortController();
+  historyRequest = controller;
+  const { program, id } = state.run;
+  try {
+    const url = path("history", program) + "/" + encodeURIComponent(node.id) + "?run=" + encodeURIComponent(id);
+    const history = await request(url, controller.signal);
+    if (controller.signal.aborted) return;
+    const facts = element("dl");
+    const fields = [
+      ["First imported", stamp.format(new Date(history.first_imported_at))],
+      ["Last imported", stamp.format(new Date(history.last_imported_at))],
+      ["Seen in", snapshotCount(history.snapshot_count)]
+    ];
+    for (const [label, value] of fields) facts.append(element("dt", label), element("dd", value));
+    const sources = element("ul");
+    provenance.replaceChildren(element("h4", "Import history"), facts, element("h4", "Sources"));
+    appendList(provenance, sources, history.sources, source =>
+      element("li", source.source + " · " + snapshotCount(source.snapshot_count)));
+    renderConnections(connections, node, new Map(history.relationships.map(edge => [relationshipKey(edge), edge])));
+  } catch {
+    if (!controller.signal.aborted) {
+      provenance.replaceChildren(element("h4", "Import history"), element("p", "Import history unavailable"));
+    }
+  }
 }
 
 function appendList(parent, list, entries, makeItem) {

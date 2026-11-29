@@ -29,6 +29,7 @@ func New(ctx context.Context, db *store.Store, host string) http.Handler {
 	mux.HandleFunc("GET /api/runs/{program}", api.runs)
 	mux.HandleFunc("GET /api/graph/{program}", api.graph)
 	mux.HandleFunc("GET /api/diff/{program}", api.diff)
+	mux.HandleFunc("GET /api/history/{program}/{asset}", api.history)
 	mux.HandleFunc("GET /api/export/{program}/{format}", api.download)
 	mux.HandleFunc("GET /{$}", static("index.html", "text/html; charset=utf-8"))
 	mux.HandleFunc("GET /atlas.css", static("atlas.css", "text/css; charset=utf-8"))
@@ -107,6 +108,20 @@ func (a api) diff(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, value, err)
 }
 
+func (a api) history(w http.ResponseWriter, r *http.Request) {
+	program, id, ok := selection(w, r, "run")
+	if !ok {
+		return
+	}
+	asset := r.PathValue("asset")
+	if !inventory.ValidID(asset) {
+		http.Error(w, "Invalid asset identifier", http.StatusBadRequest)
+		return
+	}
+	value, err := a.db.History(r.Context(), program, id, asset)
+	writeJSON(w, value, err)
+}
+
 func (a api) download(w http.ResponseWriter, r *http.Request) {
 	program, id, ok := selection(w, r, "run")
 	if !ok {
@@ -169,6 +184,10 @@ func writeJSON(w http.ResponseWriter, value any, err error) {
 func writeError(w http.ResponseWriter, err error) {
 	if errors.Is(err, store.ErrNotFound) {
 		http.Error(w, "Inventory run not found", http.StatusNotFound)
+		return
+	}
+	if errors.Is(err, store.ErrAssetNotFound) {
+		http.Error(w, "Asset not found in snapshot", http.StatusNotFound)
 		return
 	}
 	log.Printf("read inventory: %v", err)

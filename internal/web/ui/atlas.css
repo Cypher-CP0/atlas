@@ -89,6 +89,10 @@ nav [aria-pressed="true"] { color: var(--accent); border-bottom-color: var(--acc
 .detail-body h3 { margin: 8px 0 4px; font-size: 19px; }
 .detail-body h4 { margin-bottom: 8px; }
 .detail-body dl { margin: 16px 0; }
+.provenance { border-top: 1px solid var(--line); margin-top: 16px; }
+.provenance h4, .connections h4 { margin-top: 15px; }
+.provenance dl { margin: 10px 0; }
+.observation-note { display: block; color: var(--muted); font-size: 12px; margin: 3px 0 0 16px; }
 dt { color: var(--muted); font-size: 12px; margin-top: 10px; }
 dd { margin: 2px 0 0; }
 .detail-body ul, .diff-content ul { padding-left: 19px; margin: 9px 0 0; }

@@ -22,6 +22,7 @@ Usage:
   atlasctl sample
   atlasctl import --file snapshot.json [--db atlas.sqlite]
   atlasctl status [--program name] [--db atlas.sqlite]
+  atlasctl history --program name --asset id [--run id] [--db atlas.sqlite]
   atlasctl diff --program name [--run id] [--db atlas.sqlite]
   atlasctl map --program name [--run id] [--format json|mermaid|graphml|svg|html] [--db atlas.sqlite]
 
@@ -48,7 +49,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.Usage = func() { fmt.Fprint(flags.Output(), help) }
 	flags.SetOutput(io.Discard)
-	var path, file, program, format string
+	var path, file, program, asset, format string
 	var id int64
 	if command != "sample" {
 		flags.StringVar(&path, "db", "atlas.sqlite", "SQLite database path")
@@ -59,11 +60,14 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 		flags.StringVar(&file, "file", "", "inventory JSON file or - for stdin")
 	case "status":
 		flags.StringVar(&program, "program", "", "program identifier")
-	case "diff", "map":
+	case "diff", "map", "history":
 		flags.StringVar(&program, "program", "", "program identifier")
 		flags.Int64Var(&id, "run", 0, "run ID, or 0 for latest")
 		if command == "map" {
 			flags.StringVar(&format, "format", "json", "json, mermaid, graphml, svg or html")
+		}
+		if command == "history" {
+			flags.StringVar(&asset, "asset", "", "stable asset identifier")
 		}
 	default:
 		return fmt.Errorf("unknown command %q (see atlasctl help)", command)
@@ -86,8 +90,11 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 	if command == "import" && file == "" {
 		return errors.New("--file is required")
 	}
-	if (program != "" || command == "diff" || command == "map") && !inventory.ValidID(program) {
+	if (program != "" || command == "diff" || command == "map" || command == "history") && !inventory.ValidID(program) {
 		return errors.New("--program must be a valid program identifier")
+	}
+	if command == "history" && !inventory.ValidID(asset) {
+		return errors.New("--asset must be a valid asset identifier")
 	}
 	if id < 0 {
 		return errors.New("--run must be zero or a positive integer")
@@ -136,6 +143,12 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 			return err
 		}
 		return encoder.Encode(report)
+	case "history":
+		history, err := db.History(ctx, program, id, asset)
+		if err != nil {
+			return err
+		}
+		return encoder.Encode(history)
 	case "map":
 		_, snapshot, err := db.Load(ctx, program, id)
 		if err != nil {
