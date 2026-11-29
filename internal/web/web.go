@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/Cypher-CP0/atlas/internal/diagnostics"
 	"github.com/Cypher-CP0/atlas/internal/diff"
 	"github.com/Cypher-CP0/atlas/internal/export"
 	"github.com/Cypher-CP0/atlas/internal/inventory"
@@ -24,6 +25,7 @@ func New(ctx context.Context, db *store.Store, host string) http.Handler {
 	api := api{db: db}
 	updates := liveUpdates{db: db, shutdown: ctx}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+diagnostics.HealthPath, api.health)
 	mux.HandleFunc("GET /api/programs", api.programs)
 	mux.HandleFunc("GET /api/live", updates.serve)
 	mux.HandleFunc("GET /api/runs/{program}", api.runs)
@@ -61,6 +63,11 @@ func static(name, contentType string) http.HandlerFunc {
 }
 
 type api struct{ db *store.Store }
+
+func (a api) health(w http.ResponseWriter, r *http.Request) {
+	revision, err := a.db.Revision(r.Context())
+	writeJSON(w, diagnostics.Dashboard{Service: diagnostics.ServiceName, Revision: revision}, err)
+}
 
 func (a api) programs(w http.ResponseWriter, r *http.Request) {
 	value, err := a.db.Programs(r.Context())

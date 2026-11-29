@@ -61,25 +61,32 @@ func Open(ctx context.Context, path string) (*Store, error) {
 }
 
 func databaseURI(path string) (string, error) {
-	if path == "" {
-		return "", errors.New("database path cannot be empty")
-	}
-	absolute, err := filepath.Abs(path)
+	_, location, err := databaseLocation(path)
 	if err != nil {
 		return "", err
 	}
-	// Use a URI so that path characters cannot enter SQLite's connection options.
-	absolute = filepath.ToSlash(absolute)
-	if !strings.HasPrefix(absolute, "/") {
-		absolute = "/" + absolute
-	}
-	location := url.URL{Scheme: "file", Path: absolute}
 	query := url.Values{}
 	query.Add("_pragma", "busy_timeout(5000)")
 	query.Add("_pragma", "journal_mode(WAL)")
 	query.Set("_txlock", "immediate")
 	location.RawQuery = query.Encode()
 	return location.String(), nil
+}
+
+func databaseLocation(path string) (string, url.URL, error) {
+	if path == "" {
+		return "", url.URL{}, errors.New("database path cannot be empty")
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", url.URL{}, err
+	}
+	// Use a URI so that path characters cannot enter SQLite's connection options.
+	uriPath := filepath.ToSlash(absolute)
+	if !strings.HasPrefix(uriPath, "/") {
+		uriPath = "/" + uriPath
+	}
+	return absolute, url.URL{Scheme: "file", Path: uriPath}, nil
 }
 
 func (s *Store) Close() error {
