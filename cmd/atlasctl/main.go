@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"time"
 
 	"github.com/Cypher-CP0/atlas/internal/diff"
 	"github.com/Cypher-CP0/atlas/internal/export"
@@ -22,6 +23,7 @@ Usage:
   atlasctl sample
   atlasctl import --file snapshot.json [--db atlas.sqlite]
   atlasctl status [--program name] [--db atlas.sqlite]
+  atlasctl doctor [--db atlas.sqlite] [--port 8080] [--timeout 30s]
   atlasctl history --program name --asset id [--run id] [--db atlas.sqlite]
   atlasctl diff --program name [--run id] [--against id | --last 24h] [--db atlas.sqlite]
   atlasctl map --program name [--run id] [--format json|mermaid|graphml|svg|html] [--db atlas.sqlite]
@@ -30,6 +32,7 @@ atlasctl sample prints a synthetic inventory you can use as a model. Import acce
 a complete snapshot, with stable node IDs across runs for the same program.
 Use --file - to import from stdin. A run ID of 0 selects the latest inventory.
 The --last duration is measured back from the selected snapshot's import time.
+Doctor checks database integrity and schema. Supply --port to check the local dashboard.
 `
 
 func main() {
@@ -53,6 +56,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 	var path, file, program, asset, format string
 	var against, last string
 	var id int64
+	var port int
+	var timeout time.Duration
 	if command != "sample" {
 		flags.StringVar(&path, "db", "atlas.sqlite", "SQLite database path")
 	}
@@ -62,6 +67,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 		flags.StringVar(&file, "file", "", "inventory JSON file or - for stdin")
 	case "status":
 		flags.StringVar(&program, "program", "", "program identifier")
+	case "doctor":
+		flags.IntVar(&port, "port", 0, "loopback dashboard port (0 skips the dashboard check)")
+		flags.DurationVar(&timeout, "timeout", 30*time.Second, "total time allowed for checks")
 	case "diff", "map", "history":
 		flags.StringVar(&program, "program", "", "program identifier")
 		flags.Int64Var(&id, "run", 0, "run ID, or 0 for latest")
@@ -91,6 +99,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 		encoder := json.NewEncoder(stdout)
 		encoder.SetIndent("", "  ")
 		return encoder.Encode(inventory.Sample())
+	}
+	if command == "doctor" {
+		return doctor(ctx, path, port, timeout, stdout)
 	}
 	if command == "import" && file == "" {
 		return errors.New("--file is required")
