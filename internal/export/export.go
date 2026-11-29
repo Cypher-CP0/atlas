@@ -22,6 +22,8 @@ func MediaType(format string) string {
 		return "application/graphml+xml"
 	case "svg":
 		return "image/svg+xml"
+	case "html":
+		return "text/html; charset=utf-8"
 	default:
 		return ""
 	}
@@ -38,7 +40,9 @@ func Write(w io.Writer, snapshot inventory.Snapshot, format string) error {
 	case "graphml":
 		return writeGraphML(w, snapshot)
 	case "svg":
-		return writeSVG(w, snapshot)
+		return writeSVG(w, snapshot, false)
+	case "html":
+		return writeHTML(w, snapshot)
 	default:
 		return fmt.Errorf("unknown export format %q", format)
 	}

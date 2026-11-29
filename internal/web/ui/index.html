@@ -17,7 +17,10 @@
       </svg>
       Atlas
     </div>
-    <button id="refresh" type="button">Refresh inventory</button>
+    <div class="topbar-actions">
+      <span id="live-status" class="live-status" role="status">Connecting</span>
+      <button id="refresh" type="button">Refresh inventory</button>
+    </div>
   </header>
 
   <main>
@@ -51,6 +54,7 @@
             <a data-format="mermaid">Mermaid</a>
             <a data-format="graphml">GraphML</a>
             <a data-format="svg">SVG</a>
+            <a data-format="html">HTML</a>
           </div>
         </details>
       </div>

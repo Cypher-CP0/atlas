@@ -19,6 +19,9 @@ const count = new Intl.NumberFormat();
 const stamp = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const path = (section, program) => "/api/" + section + "/" + encodeURIComponent(program);
 const pageSize = 40;
+let busy = false;
+let liveRefreshPending = false;
+let reconnectDelay = 1000;
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -41,6 +44,7 @@ async function request(url) {
 }
 
 async function transaction(action) {
+  busy = true;
   el("notice").hidden = true;
   el("refresh").disabled = el("program").disabled = el("run").disabled = true;
   try {
@@ -55,36 +59,50 @@ async function transaction(action) {
       el("source").textContent = "Inventory unavailable";
     }
   } finally {
+    busy = false;
     el("refresh").disabled = false;
     el("program").disabled = !el("program").options.length;
     el("run").disabled = !state.runs.length;
+    if (liveRefreshPending) {
+      liveRefreshPending = false;
+      queueLiveRefresh();
+    }
   }
 }
 
-async function refresh() {
+async function refresh(live = false) {
   const programs = await request("/api/programs");
-  const selected = el("program").value;
-  el("program").replaceChildren(...programs.map(name => new Option(name, name)));
+  const selected = state.run?.program;
+  const program = programs.includes(selected) ? selected : programs[0];
   if (programs.length) {
-    await openProgram(programs.includes(selected) ? selected : programs[0]);
+    await openProgram(program, live);
+    el("program").replaceChildren(...programs.map(name => new Option(name, name)));
+    el("program").value = program;
     return;
   }
+  el("program").replaceChildren();
   el("source").textContent = "No snapshots imported";
   el("empty").hidden = false;
   el("workspace").hidden = true;
 }
 
-async function openProgram(program) {
+async function openProgram(program, live = false) {
   const history = await request(path("runs", program));
   if (!history.runs.length) throw new Error("No snapshots found for this program.");
-  await openRun(program, history.runs[0].id);
+  const latest = history.runs[0].id;
+  const currentLatest = state.runs[0]?.id;
+  const keepView = live && state.run?.program === program;
+  if (keepView && currentLatest === latest) return;
+  if (!keepView || state.run.id === currentLatest) {
+    await openRun(program, latest, keepView);
+  }
   state.runs = history.runs;
   state.older = history.next;
   el("program").value = program;
   renderRuns();
 }
 
-async function openRun(program, id) {
+async function openRun(program, id, keepSelection = false) {
   const query = "?run=" + encodeURIComponent(id);
   const [value, report] = await Promise.all([
     request(path("graph", program) + query),
@@ -93,9 +111,9 @@ async function openRun(program, id) {
   state.run = value.run;
   state.snapshot = value.snapshot;
   state.report = report;
-  state.selected = null;
-  state.page = 0;
   state.nodes = new Map(value.snapshot.nodes.map(node => [node.id, node]));
+  if (!keepSelection || !state.nodes.has(state.selected)) state.selected = null;
+  if (!keepSelection) state.page = 0;
   state.links = new Map(value.snapshot.nodes.map(node => [node.id, []]));
   for (const edge of value.snapshot.edges) {
     state.links.get(edge.from).push(edge);
@@ -115,7 +133,8 @@ async function openRun(program, id) {
 }
 
 function renderRuns() {
-  el("run").replaceChildren(...state.runs.map(run => new Option(
+  const runs = state.runs.some(run => run.id === state.run.id) ? state.runs : [...state.runs, state.run];
+  el("run").replaceChildren(...runs.map(run => new Option(
     "#" + run.id + " · " + stamp.format(new Date(run.imported_at)), run.id
   )));
   if (state.older) el("run").add(new Option("Load older snapshots…", "older"));
@@ -350,6 +369,35 @@ function showView(isMap) {
   el("changes-view").hidden = isMap;
 }
 
+function queueLiveRefresh() {
+  if (busy) {
+    liveRefreshPending = true;
+    return;
+  }
+  transaction(() => refresh(true));
+}
+
+function connectLive() {
+  const endpoint = new URL("/api/live", window.location.href);
+  endpoint.protocol = "ws:";
+  const socket = new WebSocket(endpoint);
+  const status = el("live-status");
+  socket.addEventListener("message", () => {
+    if (status.dataset.connected !== "true") {
+      status.dataset.connected = "true";
+      status.textContent = "Live updates";
+    }
+    reconnectDelay = 1000;
+    queueLiveRefresh();
+  });
+  socket.addEventListener("close", () => {
+    status.dataset.connected = "false";
+    status.textContent = "Reconnecting";
+    window.setTimeout(connectLive, reconnectDelay);
+    reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+  });
+}
+
 el("program").addEventListener("change", event => transaction(() => openProgram(event.target.value)));
 el("run").addEventListener("change", event => transaction(() => chooseRun(event.target.value)));
 el("refresh").addEventListener("click", () => transaction(refresh));
@@ -367,3 +415,4 @@ for (const [control, event] of [["kind", "change"], ["search", "input"]]) {
   });
 }
 transaction(refresh);
+connectLive();
