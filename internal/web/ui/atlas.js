@@ -11,7 +11,7 @@ const columns = [
   ["Service details", ["technology", "endpoint", "parameter", "finding"]]
 ];
 const state = {
-  snapshot: null, report: null, run: null, runs: [], older: 0, selected: null, page: 0,
+  snapshot: null, report: null, comparison: "", run: null, runs: [], older: 0, selected: null, page: 0,
   nodes: new Map(), links: new Map(), changes: new Map()
 };
 const el = id => document.getElementById(id);
@@ -48,6 +48,7 @@ async function transaction(action) {
   busy = true;
   el("notice").hidden = true;
   el("refresh").disabled = el("program").disabled = el("run").disabled = true;
+  el("compare").disabled = true;
   try {
     await action();
   } catch (error) {
@@ -64,6 +65,7 @@ async function transaction(action) {
     el("refresh").disabled = false;
     el("program").disabled = !el("program").options.length;
     el("run").disabled = !state.runs.length;
+    el("compare").disabled = !state.run;
     if (liveRefreshPending) {
       liveRefreshPending = false;
       queueLiveRefresh();
@@ -105,13 +107,13 @@ async function openProgram(program, live = false) {
 
 async function openRun(program, id, keepSelection = false) {
   const query = "?run=" + encodeURIComponent(id);
+  const comparison = keepSelection ? state.comparison : "";
   const [value, report] = await Promise.all([
     request(path("graph", program) + query),
-    request(path("diff", program) + query)
+    requestDiff(program, id, comparison)
   ]);
   state.run = value.run;
   state.snapshot = value.snapshot;
-  state.report = report;
   state.nodes = new Map(value.snapshot.nodes.map(node => [node.id, node]));
   if (!keepSelection || !state.nodes.has(state.selected)) state.selected = null;
   if (!keepSelection) state.page = 0;
@@ -120,37 +122,85 @@ async function openRun(program, id, keepSelection = false) {
     state.links.get(edge.from).push(edge);
     state.links.get(edge.to).push(edge);
   }
-  state.changes.clear();
-  for (const node of report.changes.added_nodes) state.changes.set(node.id, "Added");
-  for (const { after } of report.changes.changed_nodes) state.changes.set(after.id, "Changed");
   el("source").textContent = value.run.source + " · " + stamp.format(new Date(value.run.imported_at));
   for (const link of el("exports").querySelectorAll("a")) {
     link.href = path("export", program) + "/" + link.dataset.format + query;
   }
   el("workspace").hidden = false;
   el("empty").hidden = true;
+  applyComparison(report, comparison);
+}
+
+function requestDiff(program, id, comparison) {
+  const query = new URLSearchParams(comparison);
+  query.set("run", id);
+  return request(path("diff", program) + "?" + query);
+}
+
+function applyComparison(report, comparison) {
+  state.report = report;
+  state.comparison = comparison;
+  el("asset-change").textContent = !comparison ? "Change" : report.before ? "Change vs #" + report.before.id : "Change in window";
+  state.changes.clear();
+  for (const node of report.changes.added_nodes) state.changes.set(node.id, "Added");
+  for (const { after } of report.changes.changed_nodes) state.changes.set(after.id, "Changed");
   renderAssets();
   renderDiff();
 }
 
+function runLabel(run) {
+  return "#" + run.id + " · " + stamp.format(new Date(run.imported_at));
+}
+
 function renderRuns() {
   const runs = state.runs.some(run => run.id === state.run.id) ? state.runs : [...state.runs, state.run];
-  el("run").replaceChildren(...runs.map(run => new Option(
-    "#" + run.id + " · " + stamp.format(new Date(run.imported_at)), run.id
-  )));
+  el("run").replaceChildren(...runs.map(run => new Option(runLabel(run), run.id)));
   if (state.older) el("run").add(new Option("Load older snapshots…", "older"));
   el("run").value = state.run.id;
+  renderComparisons();
+}
+
+function renderComparisons() {
+  const options = [
+    new Option("Previous snapshot", ""),
+    new Option("24 hours before snapshot", "last=24h"),
+    new Option("7 days before snapshot", "last=168h"),
+    new Option("30 days before snapshot", "last=720h")
+  ];
+  const earlier = state.runs.filter(run => run.id < state.run.id);
+  const before = state.report.before;
+  if (before && state.comparison === "against=" + before.id && !earlier.some(run => run.id === before.id)) {
+    earlier.push(before);
+  }
+  for (const run of earlier) options.push(new Option(runLabel(run), "against=" + run.id));
+  if (state.older) options.push(new Option("Load older snapshots…", "older"));
+  el("compare").replaceChildren(...options);
+  el("compare").value = state.comparison;
 }
 
 async function chooseRun(id) {
   if (id === "older") {
-    const history = await request(path("runs", state.run.program) + "?before=" + state.older);
-    state.runs.push(...history.runs);
-    state.older = history.next;
+    await loadOlderRuns();
   } else {
     await openRun(state.run.program, id);
   }
   renderRuns();
+}
+
+async function chooseComparison(comparison) {
+  if (comparison === "older") {
+    await loadOlderRuns();
+  } else {
+    const report = await requestDiff(state.run.program, state.run.id, comparison);
+    applyComparison(report, comparison);
+  }
+  renderRuns();
+}
+
+async function loadOlderRuns() {
+  const history = await request(path("runs", state.run.program) + "?before=" + state.older);
+  state.runs.push(...history.runs);
+  state.older = history.next;
 }
 
 function assetButton(node, onSelect) {
@@ -381,9 +431,16 @@ function appendList(parent, list, entries, makeItem) {
 function renderDiff() {
   const changes = state.report.changes;
   const before = state.report.before;
-  el("diff-summary").textContent = before
+  let summary = before
     ? "Snapshot #" + state.run.id + " compared with #" + before.id
     : "Snapshot #" + state.run.id + " is the first import";
+  if (state.report.window_start) {
+    const cutoff = stamp.format(new Date(state.report.window_start));
+    summary = before
+      ? summary + " · Window starts " + cutoff
+      : "Snapshot #" + state.run.id + " · No baseline at or before " + cutoff;
+  }
+  el("diff-summary").textContent = summary;
   const previousLabels = new Map(changes.removed_nodes.map(node => [node.id, node.label]));
   for (const { before: node } of changes.changed_nodes) previousLabels.set(node.id, node.label);
   const edgeLabel = (edge, old) => {
@@ -451,6 +508,7 @@ function connectLive() {
 
 el("program").addEventListener("change", event => transaction(() => openProgram(event.target.value)));
 el("run").addEventListener("change", event => transaction(() => chooseRun(event.target.value)));
+el("compare").addEventListener("change", event => transaction(() => chooseComparison(event.target.value)));
 el("refresh").addEventListener("click", () => transaction(refresh));
 el("map-tab").addEventListener("click", () => showView(true));
 el("changes-tab").addEventListener("click", () => showView(false));

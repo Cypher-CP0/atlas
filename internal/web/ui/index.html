@@ -83,7 +83,7 @@
             </div>
           </div>
           <div class="table-scroll" tabindex="0" aria-label="Scrollable asset table">
-            <table><thead><tr><th scope="col">Asset</th><th scope="col">Type</th><th scope="col">Connections</th><th scope="col">Change</th></tr></thead>
+            <table><thead><tr><th scope="col">Asset</th><th scope="col">Type</th><th scope="col">Connections</th><th id="asset-change" scope="col">Change</th></tr></thead>
             <tbody id="asset-rows"></tbody></table>
           </div>
           <div class="pages">
@@ -95,7 +95,10 @@
       </div>
 
       <section id="changes-view" class="panel" aria-labelledby="changes-title" hidden>
-        <div class="panel-heading"><div><h2 id="changes-title">Snapshot changes</h2><p id="diff-summary"></p></div></div>
+        <div class="panel-heading comparison-heading">
+          <div><h2 id="changes-title">Snapshot changes</h2><p id="diff-summary" aria-live="polite"></p></div>
+          <label class="comparison-control">Compare with <select id="compare" disabled></select></label>
+        </div>
         <div id="diff-output" class="diff-content"></div>
       </section>
     </div>

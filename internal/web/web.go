@@ -104,7 +104,17 @@ func (a api) diff(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	value, err := diff.Load(r.Context(), a.db, program, id)
+	query := r.URL.Query()
+	baseline, err := diff.ParseBaseline(query.Get("against"), query.Get("last"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	value, err := diff.Load(r.Context(), a.db, program, id, baseline)
+	if errors.Is(err, diff.ErrBaselineOrder) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	writeJSON(w, value, err)
 }
 

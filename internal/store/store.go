@@ -163,6 +163,36 @@ func (s *Store) Runs(ctx context.Context, program string, before int64, limit in
 	return runs, rows.Err()
 }
 
+// RunAtOrBefore finds the newest earlier import at the cutoff. Zero means none exists.
+func (s *Store) RunAtOrBefore(ctx context.Context, anchor Run, cutoff time.Time) (int64, error) {
+	// The stored UTC timestamps use variable-width fractions. Filter by whole
+	// seconds in SQLite, then compare the full timestamps at Go's precision.
+	second := cutoff.UTC().Format("2006-01-02T15:04:05")
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, imported_at FROM runs
+		WHERE program = ? AND id < ? AND substr(imported_at, 1, 19) <= ?
+		ORDER BY id DESC`, anchor.Program, anchor.ID, second)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var raw string
+		if err := rows.Scan(&id, &raw); err != nil {
+			return 0, err
+		}
+		importedAt, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			return 0, err
+		}
+		if !importedAt.After(cutoff) {
+			return id, nil
+		}
+	}
+	return 0, rows.Err()
+}
+
 // Load uses the newest run for the program when id is zero.
 func (s *Store) Load(ctx context.Context, program string, id int64) (Run, inventory.Snapshot, error) {
 	row := s.db.QueryRowContext(ctx, "SELECT "+runColumns+", snapshot"+selectedRun, program, id, id)
