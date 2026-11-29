@@ -17,7 +17,7 @@ import (
 
 var ErrNotFound = errors.New("inventory run not found")
 
-const schema = `
+const runsSchema = `
 CREATE TABLE IF NOT EXISTS runs (
 	id INTEGER PRIMARY KEY,
 	program TEXT NOT NULL,
@@ -53,7 +53,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.ExecContext(ctx, schema); err != nil {
+	if err := migrate(ctx, db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("initialize inventory database: %w", err)
 	}
@@ -77,6 +77,7 @@ func databaseURI(path string) (string, error) {
 	query := url.Values{}
 	query.Add("_pragma", "busy_timeout(5000)")
 	query.Add("_pragma", "journal_mode(WAL)")
+	query.Set("_txlock", "immediate")
 	location.RawQuery = query.Encode()
 	return location.String(), nil
 }
@@ -139,6 +140,8 @@ func (s *Store) Revision(ctx context.Context) (int64, error) {
 
 const runColumns = "id, program, source, imported_at, node_count, edge_count"
 
+const selectedRun = ` FROM runs WHERE program = ? AND (? = 0 OR id = ?) ORDER BY id DESC LIMIT 1`
+
 func (s *Store) Runs(ctx context.Context, program string, before int64, limit int) ([]Run, error) {
 	if before < 0 || limit < 1 || limit > 200 {
 		return nil, errors.New("invalid run pagination")
@@ -162,8 +165,7 @@ func (s *Store) Runs(ctx context.Context, program string, before int64, limit in
 
 // Load uses the newest run for the program when id is zero.
 func (s *Store) Load(ctx context.Context, program string, id int64) (Run, inventory.Snapshot, error) {
-	row := s.db.QueryRowContext(ctx, "SELECT "+runColumns+`, snapshot FROM runs
-		WHERE program = ? AND (? = 0 OR id = ?) ORDER BY id DESC LIMIT 1`, program, id, id)
+	row := s.db.QueryRowContext(ctx, "SELECT "+runColumns+", snapshot"+selectedRun, program, id, id)
 	var run Run
 	var data []byte
 	if err := scanRun(row, &run, &data); err != nil {
