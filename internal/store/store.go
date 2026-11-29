@@ -130,6 +130,13 @@ func (s *Store) Programs(ctx context.Context) ([]string, error) {
 	return programs, rows.Err()
 }
 
+// Revision identifies the newest committed import across all programs.
+func (s *Store) Revision(ctx context.Context) (int64, error) {
+	var id int64
+	err := s.db.QueryRowContext(ctx, "SELECT COALESCE(MAX(id), 0) FROM runs").Scan(&id)
+	return id, err
+}
+
 const runColumns = "id, program, source, imported_at, node_count, edge_count"
 
 func (s *Store) Runs(ctx context.Context, program string, before int64, limit int) ([]Run, error) {

@@ -44,7 +44,7 @@ func serve(ctx context.Context, path string, port int) error {
 	defer listener.Close()
 	address := listener.Addr().String()
 	server := &http.Server{
-		Handler:           web.New(db, address),
+		Handler:           web.New(ctx, db, address),
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      45 * time.Second,
 		IdleTimeout:       30 * time.Second,

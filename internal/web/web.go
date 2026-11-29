@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -19,10 +20,12 @@ import (
 //go:embed ui/*
 var assets embed.FS
 
-func New(db *store.Store, host string) http.Handler {
+func New(ctx context.Context, db *store.Store, host string) http.Handler {
 	api := api{db: db}
+	updates := liveUpdates{db: db, shutdown: ctx}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/programs", api.programs)
+	mux.HandleFunc("GET /api/live", updates.serve)
 	mux.HandleFunc("GET /api/runs/{program}", api.runs)
 	mux.HandleFunc("GET /api/graph/{program}", api.graph)
 	mux.HandleFunc("GET /api/diff/{program}", api.diff)
@@ -36,7 +39,7 @@ func New(db *store.Store, host string) http.Handler {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' ws://"+host+"; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 		if r.Host != host {
 			http.Error(w, "Unexpected host", http.StatusMisdirectedRequest)
 			return
