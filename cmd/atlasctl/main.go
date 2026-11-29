@@ -23,12 +23,13 @@ Usage:
   atlasctl import --file snapshot.json [--db atlas.sqlite]
   atlasctl status [--program name] [--db atlas.sqlite]
   atlasctl history --program name --asset id [--run id] [--db atlas.sqlite]
-  atlasctl diff --program name [--run id] [--db atlas.sqlite]
+  atlasctl diff --program name [--run id] [--against id | --last 24h] [--db atlas.sqlite]
   atlasctl map --program name [--run id] [--format json|mermaid|graphml|svg|html] [--db atlas.sqlite]
 
 atlasctl sample prints a synthetic inventory you can use as a model. Import accepts
 a complete snapshot, with stable node IDs across runs for the same program.
 Use --file - to import from stdin. A run ID of 0 selects the latest inventory.
+The --last duration is measured back from the selected snapshot's import time.
 `
 
 func main() {
@@ -50,6 +51,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 	flags.Usage = func() { fmt.Fprint(flags.Output(), help) }
 	flags.SetOutput(io.Discard)
 	var path, file, program, asset, format string
+	var against, last string
 	var id int64
 	if command != "sample" {
 		flags.StringVar(&path, "db", "atlas.sqlite", "SQLite database path")
@@ -63,11 +65,14 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 	case "diff", "map", "history":
 		flags.StringVar(&program, "program", "", "program identifier")
 		flags.Int64Var(&id, "run", 0, "run ID, or 0 for latest")
-		if command == "map" {
+		switch command {
+		case "map":
 			flags.StringVar(&format, "format", "json", "json, mermaid, graphml, svg or html")
-		}
-		if command == "history" {
+		case "history":
 			flags.StringVar(&asset, "asset", "", "stable asset identifier")
+		case "diff":
+			flags.StringVar(&against, "against", "", "compare with an earlier snapshot ID")
+			flags.StringVar(&last, "last", "", "compare across a duration such as 24h")
 		}
 	default:
 		return fmt.Errorf("unknown command %q (see atlasctl help)", command)
@@ -101,6 +106,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 	}
 	if command == "map" && export.MediaType(format) == "" {
 		return fmt.Errorf("unknown export format %q", format)
+	}
+	baseline, err := diff.ParseBaseline(against, last)
+	if err != nil {
+		return err
 	}
 	var snapshot inventory.Snapshot
 	if command == "import" {
@@ -138,7 +147,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 		}
 		return encoder.Encode(runs)
 	case "diff":
-		report, err := diff.Load(ctx, db, program, id)
+		report, err := diff.Load(ctx, db, program, id, baseline)
 		if err != nil {
 			return err
 		}

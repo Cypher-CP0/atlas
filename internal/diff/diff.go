@@ -2,7 +2,10 @@ package diff
 
 import (
 	"context"
+	"errors"
 	"maps"
+	"strconv"
+	"time"
 
 	"github.com/Cypher-CP0/atlas/internal/inventory"
 	"github.com/Cypher-CP0/atlas/internal/store"
@@ -22,9 +25,40 @@ type Changes struct {
 }
 
 type Report struct {
-	Before  *store.Run `json:"before"`
-	After   store.Run  `json:"after"`
-	Changes Changes    `json:"changes"`
+	Before      *store.Run `json:"before"`
+	After       store.Run  `json:"after"`
+	WindowStart *time.Time `json:"window_start,omitempty"`
+	Changes     Changes    `json:"changes"`
+}
+
+var ErrBaselineOrder = errors.New("comparison snapshot must be earlier than the selected snapshot")
+
+type Baseline struct {
+	runID  int64
+	window time.Duration
+}
+
+// ParseBaseline accepts one explicit run ID or one positive duration.
+// Empty values select the previous snapshot.
+func ParseBaseline(against, last string) (Baseline, error) {
+	if against != "" && last != "" {
+		return Baseline{}, errors.New("choose either against or last")
+	}
+	if against != "" {
+		id, err := strconv.ParseInt(against, 10, 64)
+		if err != nil || id <= 0 {
+			return Baseline{}, errors.New("against must be a positive snapshot ID")
+		}
+		return Baseline{runID: id}, nil
+	}
+	if last != "" {
+		duration, err := time.ParseDuration(last)
+		if err != nil || duration <= 0 {
+			return Baseline{}, errors.New("last must be a positive duration such as 24h")
+		}
+		return Baseline{window: duration}, nil
+	}
+	return Baseline{}, nil
 }
 
 func Compare(before, after inventory.Snapshot) Changes {
@@ -64,19 +98,38 @@ func Compare(before, after inventory.Snapshot) Changes {
 	return changes
 }
 
-func Load(ctx context.Context, db *store.Store, program string, id int64) (Report, error) {
+func Load(ctx context.Context, db *store.Store, program string, id int64, baseline Baseline) (Report, error) {
 	after, current, err := db.Load(ctx, program, id)
 	if err != nil {
 		return Report{}, err
 	}
-	previous, err := db.Runs(ctx, program, after.ID, 1)
-	if err != nil {
-		return Report{}, err
+	report := Report{After: after}
+	var beforeID int64
+	switch {
+	case baseline.runID > 0:
+		if baseline.runID >= after.ID {
+			return Report{}, ErrBaselineOrder
+		}
+		beforeID = baseline.runID
+	case baseline.window > 0:
+		cutoff := after.ImportedAt.Add(-baseline.window)
+		report.WindowStart = &cutoff
+		beforeID, err = db.RunAtOrBefore(ctx, after, cutoff)
+		if err != nil {
+			return Report{}, err
+		}
+	default:
+		previous, err := db.Runs(ctx, program, after.ID, 1)
+		if err != nil {
+			return Report{}, err
+		}
+		if len(previous) != 0 {
+			beforeID = previous[0].ID
+		}
 	}
 	var old inventory.Snapshot
-	report := Report{After: after}
-	if len(previous) == 1 {
-		run, snapshot, err := db.Load(ctx, program, previous[0].ID)
+	if beforeID != 0 {
+		run, snapshot, err := db.Load(ctx, program, beforeID)
 		if err != nil {
 			return Report{}, err
 		}
