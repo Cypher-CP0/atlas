@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atlas · Asset Inventory</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/atlas.css">
+  <script src="/atlas.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 24 16 6l10 18H6Zm5-8h10M16 6v18" />
+        <circle cx="16" cy="6" r="2" /><circle cx="6" cy="24" r="2" /><circle cx="26" cy="24" r="2" />
+      </svg>
+      Atlas
+    </div>
+    <button id="refresh" type="button">Refresh inventory</button>
+  </header>
+
+  <main>
+    <div class="page-heading">
+      <div>
+        <h1>Asset inventory</h1>
+        <p id="source" aria-live="polite">Loading inventory…</p>
+      </div>
+      <div class="selections">
+        <label>Program <select id="program" disabled></select></label>
+        <label>Snapshot <select id="run" disabled></select></label>
+      </div>
+    </div>
+    <p id="notice" role="status" hidden></p>
+    <section id="empty" class="empty" hidden>
+      <h2>No inventory available</h2>
+      <p>Import a complete JSON snapshot with <code>atlasctl import --file snapshot.json</code>, then refresh the inventory.</p>
+      <p><code>atlasctl sample</code> prints a synthetic snapshot.</p>
+    </section>
+
+    <div id="workspace" hidden>
+      <div class="interface-row">
+        <nav aria-label="Inventory views">
+          <button id="map-tab" type="button" aria-pressed="true">Map</button>
+          <button id="changes-tab" type="button" aria-pressed="false">Changes</button>
+        </nav>
+        <details class="download">
+          <summary>Export</summary>
+          <div id="exports" class="download-menu">
+            <a data-format="json">JSON</a>
+            <a data-format="mermaid">Mermaid</a>
+            <a data-format="graphml">GraphML</a>
+            <a data-format="svg">SVG</a>
+          </div>
+        </details>
+      </div>
+
+      <div id="map-view" class="panes">
+        <section class="panel graph-panel" aria-labelledby="map-title">
+          <div class="panel-heading">
+            <div><h2 id="map-title">Asset map</h2><p id="map-summary"></p></div>
+            <button id="clear" type="button" hidden>Clear selection</button>
+          </div>
+          <div class="graph-scroll" tabindex="0" aria-label="Scrollable asset map">
+            <svg id="graph" xmlns="http://www.w3.org/2000/svg" aria-label="Asset relationships"></svg>
+          </div>
+          <div id="legend" class="legend" aria-label="Asset types"></div>
+        </section>
+        <aside class="panel details" aria-labelledby="detail-title">
+          <div class="panel-heading"><h2 id="detail-title">Asset details</h2></div>
+          <div id="detail" class="detail-body"><p>Select an asset in the map or table.</p></div>
+        </aside>
+        <section class="panel table-panel" aria-labelledby="assets-title">
+          <div class="panel-heading table-heading">
+            <div><h2 id="assets-title">Assets</h2><p id="asset-count"></p></div>
+            <div class="filters">
+              <input type="search" id="search" placeholder="Search assets" aria-label="Search assets" maxlength="120">
+              <select id="kind" aria-label="Filter by type"></select>
+            </div>
+          </div>
+          <div class="table-scroll" tabindex="0" aria-label="Scrollable asset table">
+            <table><thead><tr><th scope="col">Asset</th><th scope="col">Type</th><th scope="col">Connections</th><th scope="col">Change</th></tr></thead>
+            <tbody id="asset-rows"></tbody></table>
+          </div>
+          <div class="pages">
+            <button id="prev" type="button">Previous</button>
+            <span id="page"></span>
+            <button id="next" type="button">Next</button>
+          </div>
+        </section>
+      </div>
+
+      <section id="changes-view" class="panel" aria-labelledby="changes-title" hidden>
+        <div class="panel-heading"><div><h2 id="changes-title">Snapshot changes</h2><p id="diff-summary"></p></div></div>
+        <div id="diff-output" class="diff-content"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
